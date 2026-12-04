@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Universal World Engine v1.0</title>
+  <title>Universal World Engine v1.0a</title>
   <style>
     :root {
       --bg: #07110E;
@@ -848,6 +848,41 @@
     .family-tree-node-name{font-weight:800;overflow-wrap:anywhere}
     .family-tree-node-meta{font-size:11px;color:var(--mut);margin-top:4px;line-height:1.45}
     .family-tree-node-links{font-size:11px;color:var(--fg);margin-top:6px;line-height:1.4}
+
+    /* ===== v1.0a: chat window refinements ===== */
+    .story-end-gap { height: 40px; }                                   /* space between last chat and the composer */
+    .suggestion-chip, .mini-icon-ctl { border-width: 0.5px; }          /* thinner borders on chips and bottom buttons */
+    .suggestion-chip.selected { border-color: var(--ac); background: color-mix(in srgb, var(--ac) 18%, transparent); color: var(--fg); }
+    .spin { display: inline-block; width: 13px; height: 13px; border: 2px solid var(--bd); border-top-color: var(--ac); border-radius: 50%; animation: uwe-spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+    @keyframes uwe-spin { to { transform: rotate(360deg); } }
+    .wait-row { display: flex; align-items: center; margin-bottom: 6px; }
+    .send-btn { min-width: 44px; font-size: 16px; display: inline-flex; align-items: center; justify-content: center; }
+    .send-btn .spin { margin: 0; }
+    .turn-you.pending { opacity: .85; }
+    .you-actions { display: flex; gap: 4px; justify-content: flex-end; margin-top: 6px; }
+    .you-actions .icon-btn { padding: 2px 8px; font-size: 14px; line-height: 1.2; }
+    #toast.err { border-color: #e63946; background: #3a1218; color: #ffd6dc; font-size: 12px; max-width: 86vw; padding: 7px 11px; cursor: pointer; }
+    .ent-link { border-bottom: 1px dotted var(--ac); color: var(--ac); cursor: pointer; }
+    #ent-pop { position: fixed; z-index: 60; max-width: 270px; background: var(--surface); border: 1px solid var(--bd); border-radius: 10px; padding: 9px 11px; font-size: 12.5px; line-height: 1.45; box-shadow: 0 6px 22px rgba(0,0,0,.45); }
+    #ent-pop b { display: block; font-size: 13.5px; margin-bottom: 2px; }
+    #ent-pop .k { color: var(--mut); font-size: 11px; margin-bottom: 4px; }
+    /* system messages: Settings -> Appearance -> System Message Style */
+    .fx-system-title { font-size: 10.5px; font-weight: 700; letter-spacing: .14em; color: var(--ac); }
+    [data-sysstyle="window"] .fx-system { border: 1px solid var(--ac); border-radius: 6px; margin: 8px 0; font-family: ui-monospace, Menlo, monospace; background: rgba(0,0,0,.22); overflow: hidden; }
+    [data-sysstyle="window"] .fx-system-title { padding: 3px 8px; background: color-mix(in srgb, var(--ac) 22%, transparent); border-bottom: 1px solid var(--ac); }
+    [data-sysstyle="window"] .fx-system-body { padding: 7px 9px; font-size: 13px; }
+    [data-sysstyle="banner"] .fx-system { border-left: 3px solid var(--ac); padding: 4px 10px; margin: 8px 0; background: color-mix(in srgb, var(--ac) 8%, transparent); }
+    [data-sysstyle="plain"] .fx-system { margin: 6px 0; color: var(--mut); font-style: italic; }
+    [data-sysstyle="plain"] .fx-system-title { display: inline; margin-right: 6px; }
+    /* chat display styles: Settings -> Appearance -> Chat Display Style */
+    [data-chat="bubbles"] .turn-you { margin-left: 22%; border-radius: 16px 16px 4px 16px; background: color-mix(in srgb, var(--ac) 16%, var(--surface)); }
+    [data-chat="bubbles"] .card.t { margin-right: 8%; border-radius: 16px 16px 16px 4px; }
+    [data-chat="bubbles"] .turn-divider { opacity: .45; font-size: 10px; }
+    [data-chat="terminal"] .turn-you, [data-chat="terminal"] .card.t { font-family: ui-monospace, Menlo, monospace; border-radius: 2px; }
+    [data-chat="terminal"] .turn-you-txt::before { content: "> "; color: var(--ac); }
+    [data-chat="novel"] .card.t { border: 0; background: transparent; box-shadow: none; font-family: Georgia, serif; line-height: 1.75; }
+    [data-chat="novel"] .turn-you { border: 0; border-left: 2px solid var(--ac); border-radius: 0; background: transparent; font-style: italic; }
+    [data-chat="novel"] .turn-divider { opacity: .35; }
   </style>
 </head>
 <body>
@@ -911,13 +946,15 @@
     }
 
     // shows the bottom toast message for ~2.4s
-    function notify(msg) {
+    function notify(msg, kind) {
       const el = $('#toast');
       if (!el) return;
       el.textContent = safeUiText(msg);
+      el.classList.toggle('err', kind === 'error');   // red small popup for API/runtime errors
+      el.onclick = () => { el.hidden = true; };       // tap to dismiss
       el.hidden = false;
       clearTimeout(notify._t);
-      notify._t = setTimeout(() => { el.hidden = true; }, 2400);
+      notify._t = setTimeout(() => { el.hidden = true; }, kind === 'error' ? 6000 : 2400);
     }
 
     // copies text (clipboard API + textarea fallback) and toasts
@@ -4118,13 +4155,17 @@
           container.append(h('div', { class: 'fx-realm' }, trimmed.replace(/^\[REALM\s+TRANSITION:\s*|\]$/gi, '')));
           continue;
         }
-        if (/^\[SYSTEM\s+NOTICE:/i.test(trimmed)) {
-          container.append(h('div', { class: 'fx-system' }, trimmed.replace(/^\[SYSTEM\s+NOTICE:\s*|\]$/gi, '')));
+        // [SYSTEM ...], [QUEST ...], [STATUS ...] etc. render as a titled system message (style: Settings -> Appearance)
+        const sysM = trimmed.match(/^\[(SYSTEM NOTICE|SYSTEM|QUEST|STATUS|NOTICE|SKILL|ALERT)\s*:?\s*([\s\S]*?)\]$/i);
+        if (sysM) {
+          container.append(h('div', { class: 'fx-system' },
+            h('div', { class: 'fx-system-title' }, sysM[1].toUpperCase()),
+            h('div', { class: 'fx-system-body' }, parseInline(sysM[2]))));
           continue;
         }
         container.append(h('p', {}, parseInline(ln)));
       }
-      return container;
+      return linkEntities(container);   // makes known NPC/place names tappable
     }
 
     const TEXT_STYLES = [['classic', 'Classic (Default)'], ['novel', 'Novel (indented, justified serif)'], ['webnovel', 'Web Novel (airy paragraphs)'], ['screenplay', 'Screenplay (mono, indented dialogue)'], ['terminal', 'Terminal (mono, accent text)'], ['manuscript', 'Manuscript (drop cap)'], ['minimal', 'Minimal (no colored dialogue)'], ['compact', 'Compact'], ['bold', 'Bold Dialogue']];
@@ -4133,6 +4174,90 @@
       cultivation: ['Dao Lovers', 'Dao Companions (Spouses)', 'Heart Companions', 'Side Consorts', 'Secret Dao Lovers', 'Twin-Cultivation Partners', 'Allies, Masters & Rivals'],
       murim: ['Jianghu Lovers', 'Martial Spouses', 'Sworn Sweethearts', 'Hidden Consorts', 'Secret Liaisons', 'Blade-Heart Lovers', 'Allies, Masters & Rivals']
     };
+// Clickable names: wraps known NPC and place names inside story text; tapping one opens a small description popup.
+// Reads window.app.state (NPC bonds/dossiers + Atlas places); stores nothing itself.
+// DEBUG: a name not linking -> check it exists in S.rel / S.atlas.places and is 3+ letters.
+// -----------------------------------------------------------
+    // builds [{name, kind, id}] from NPCs (full + first names) and Atlas places, longest first
+    function buildEntityIndex() {
+      const S = window.app?.state;
+      const out = [];
+      if (!S) return out;
+      const seen = new Set();
+      const add = (name, kind, id) => {
+        name = String(name || '').trim();
+        if (name.length < 3 || seen.has(name)) return;
+        seen.add(name); out.push({ name, kind, id });
+      };
+      for (const [id, r] of Object.entries(S.rel || {})) add(r?.name, 'person', id);
+      for (const [id, r] of Object.entries(S.npcRecords || {})) add(r?.name, 'person', id);
+      for (const [id, p] of Object.entries(S.atlas?.places || {})) add(p?.name, 'place', id);
+      for (const e of [...out]) {            // first-name alias for people ("Mira" -> "Mira Solis")
+        const first = e.kind === 'person' ? e.name.split(/\s+/)[0] : '';
+        if (first && first !== e.name) add(first, 'person', e.id);
+      }
+      return out.sort((a, b) => b.name.length - a.name.length);
+    }
+
+    // description lines for the popup
+    function entityInfoLines(e) {
+      const S = window.app?.state || {};
+      const clip = (v) => String(v || '').trim().slice(0, 180);
+      if (e.kind === 'place') {
+        const p = S.atlas?.places?.[e.id] || {};
+        return { sub: [p.kind, p.region].filter(Boolean).join(' · ') || 'Place',
+          lines: [p.danger ? `Danger: ${p.danger}` : '', p.controller ? `Controlled by: ${p.controller}` : '', clip(p.desc)].filter(Boolean) };
+      }
+      const d = S.npcRecords?.[e.id] || {};
+      const lines = [d.age != null ? `Age: ${d.age}` : '', clip(d.appearance), clip(d.personality), d.ambition ? `Ambition: ${clip(d.ambition)}` : '', clip(d.background)].filter(Boolean);
+      return { sub: 'Person', lines: lines.length ? lines : ['No dossier yet. Open Status and use ✨ Auto or Dossier.'] };
+    }
+
+    // closes the popup
+    function hideEntityPopup() { document.getElementById('ent-pop')?.remove(); }
+
+    // shows the popup next to the tapped name (clamped to the screen)
+    function showEntityPopup(e, anchor) {
+      hideEntityPopup();
+      const info = entityInfoLines(e);
+      const pop = h('div', { id: 'ent-pop' }, h('b', {}, e.name), h('div', { class: 'k' }, info.sub), ...info.lines.map(l => h('div', {}, l)));
+      document.body.append(pop);
+      const r = anchor.getBoundingClientRect();
+      pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, r.left)) + 'px';
+      const below = r.bottom + 6;
+      pop.style.top = (below + pop.offsetHeight > window.innerHeight - 8 ? Math.max(8, r.top - pop.offsetHeight - 6) : below) + 'px';
+    }
+
+    document.addEventListener('click', (ev) => { if (!ev.target.closest?.('.ent-link, #ent-pop')) hideEntityPopup(); });
+
+    // walks the text nodes of a rendered story block and wraps known names; returns the same container
+    function linkEntities(container) {
+      const idx = buildEntityIndex();
+      if (!idx.length) return container;
+      const byName = new Map(idx.map(e => [e.name, e]));
+      const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`(?<![\\p{L}\\p{N}])(${idx.map(e => esc(e.name)).join('|')})(?![\\p{L}\\p{N}])`, 'gu');
+      const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) nodes.push(walker.currentNode);
+      for (const node of nodes) {
+        if (node.parentElement?.closest('.ent-link, .fx-system-title')) continue;
+        const text = node.nodeValue;
+        if (!re.test(text)) { re.lastIndex = 0; continue; }
+        re.lastIndex = 0;
+        const frag = document.createDocumentFragment();
+        let last = 0;
+        for (const m of text.matchAll(re)) {
+          if (m.index > last) frag.append(text.slice(last, m.index));
+          const ent = byName.get(m[1]);
+          frag.append(h('span', { class: 'ent-link', onclick: (ev) => { ev.stopPropagation(); showEntityPopup(ent, ev.currentTarget); } }, m[1]));
+          last = m.index + m[1].length;
+        }
+        if (last < text.length) frag.append(text.slice(last));
+        node.replaceWith(frag);
+      }
+      return container;
+    }
 
 // Game rules and AI-output safety: time estimate, XP/resource math, the patch sanitizer, stream parsing.
 // DEBUG: wrong time jumps -> estimateStepMins; AI changes ignored -> sanitizeAIPatch/MECHANIC_LIMITS.
@@ -7271,6 +7396,8 @@
         document.body.style.fontSize = `${cl(Number(this.cfg.fontSize) || 15, 12, 22)}px`;
         document.body.style.lineHeight = String(cl(Number(this.cfg.lineHeight) || 1.55, 1.2, 2.1));
         root.setAttribute('data-tstyle', this.cfg.textStyle || 'classic');
+        root.setAttribute('data-chat', this.cfg.chatStyle || 'classic');      // chat display style
+        root.setAttribute('data-sysstyle', this.cfg.sysStyle || 'window');    // system message style
       },
     });
 
@@ -7568,6 +7695,8 @@
         this.busy = true;
         this.err = '';
         let transactionSnapshot = null;
+        this.pendingInput = cleanInput;   // show the player's message on screen right away
+        this.paint();
 
         try {
           // Capture a complete pre-turn checkpoint. If any later step fails, the
@@ -7673,6 +7802,11 @@
             this.state.nextChoices = deriveDynamicSuggestions(this.state, updatedTurns, updatedEnts).map(s => s.action);
           }
 
+          // Background: fill blank dossiers of NPCs mentioned this turn (one per turn, only if a model is configured).
+          if (this.cfg.autoDossier !== false && hasKey && effectiveNarrationModel) {
+            this.autoFillMentionedDossiers(outText).catch(() => {});
+          }
+
           if (this.cfg.autoSave !== false) {
             await this.save();
           }
@@ -7694,6 +7828,7 @@
           }
         } finally {
           this.busy = false;
+          this.pendingInput = '';
           this.paint();
         }
       },
@@ -8473,6 +8608,17 @@
           styleSel.value = this.cfg.textStyle || 'classic';
           styleSel.onchange = () => { this.cfg.textStyle = styleSel.value; this.applyAppearance(); };
 
+          const chatSel = h('select', {},
+            ...[['classic', 'Classic cards'], ['bubbles', 'Chat bubbles'], ['terminal', 'Terminal log'], ['novel', 'Novel page']].map(([id, lbl]) => h('option', { value: id }, lbl))
+          );
+          chatSel.value = this.cfg.chatStyle || 'classic';
+          chatSel.onchange = () => { this.cfg.chatStyle = chatSel.value; this.applyAppearance(); };
+          const sysSel = h('select', {},
+            ...[['window', 'System window'], ['banner', 'Banner'], ['plain', 'Plain text']].map(([id, lbl]) => h('option', { value: id }, lbl))
+          );
+          sysSel.value = this.cfg.sysStyle || 'window';
+          sysSel.onchange = () => { this.cfg.sysStyle = sysSel.value; this.applyAppearance(); };
+
           const fontSel = h('select', {},
             h('option', { value: 'sans' }, 'Sans-Serif (Inter / System)'),
             h('option', { value: 'serif' }, 'Serif (Georgia)'),
@@ -8493,7 +8639,9 @@
               h('div', { class: 'hdr-kicker', style: 'margin-bottom:6px' }, 'THEME & TYPOGRAPHY'),
               h('div', { class: 'row' },
                 h('div', {}, h('label', {}, 'Color Theme'), themeSel),
-                h('div', {}, h('label', {}, 'Prose Layout Style'), styleSel)
+                h('div', {}, h('label', {}, 'Prose Layout Style'), styleSel),
+                h('div', {}, h('label', {}, 'Chat Display Style'), chatSel),
+                h('div', {}, h('label', {}, 'System Message Style'), sysSel)
               ),
               h('div', { class: 'row' },
                 h('div', {}, h('label', {}, 'Font Family'), fontSel),
@@ -8513,6 +8661,9 @@
           const enterChk = h('input', { type: 'checkbox', style: 'width:auto;min-height:0;margin:0' });
           enterChk.checked = !!this.cfg.enterToSend;
           enterChk.onchange = () => { this.cfg.enterToSend = enterChk.checked; };
+          const autoDosChk = h('input', { type: 'checkbox', style: 'width:auto;min-height:0;margin:0' });
+          autoDosChk.checked = this.cfg.autoDossier !== false;
+          autoDosChk.onchange = () => { this.cfg.autoDossier = autoDosChk.checked; };
 
           const worldSimChk = h('input', { type: 'checkbox', style: 'width:auto;min-height:0;margin:0' });
           worldSimChk.checked = this.cfg.backgroundSim !== false;
@@ -8583,6 +8734,10 @@
                 h('label', { style: 'display:inline-flex;align-items:center;gap:6px;margin:0;color:var(--fg);cursor:pointer' },
                   enterChk,
                   h('span', {}, 'Press Enter to send action')
+                ),
+                h('label', { style: 'display:inline-flex;align-items:center;gap:6px;margin:0;color:var(--fg);cursor:pointer' },
+                  autoDosChk,
+                  h('span', {}, 'Auto-fill blank NPC dossiers with AI (uses 1 extra call per new NPC)')
                 )
               ),
               h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' },
@@ -8703,7 +8858,16 @@
               h('div', { class: 'turn-divider' }, `── ${gDict.archiveLabels.turnPrefix} ${t.id} · ${t.clock || ''} ──`),
               !isBegin ? h('div', { class: 'turn-you' },
                 h('div', { class: 'turn-you-lbl' }, `YOU (${S.char.name.toUpperCase()})`),
-                h('div', {}, t.input)
+                h('div', { class: 'turn-you-txt' }, t.input),
+                h('div', { class: 'you-actions' },
+                  h('button', { class: 'icon-btn', type: 'button', title: 'Edit this action and replay from here', 'aria-label': 'Edit', onclick: () => {
+                    const v = window.prompt('Edit your action:', t.input);
+                    if (v && v.trim() && v.trim() !== t.input) this.editTurnAndContinue(t.id, v.trim());
+                  } }, '✎'),
+                  h('button', { class: 'icon-btn', type: 'button', title: 'Copy action', 'aria-label': 'Copy', onclick: () => copyToClipboard(t.input, 'Action copied') }, '⧉'),
+                  t.id === turns[turns.length - 1]?.id ? h('button', { class: 'icon-btn', type: 'button', title: 'Regenerate the reply', 'aria-label': 'Regenerate', onclick: () => this.redoLastTurn() }, '↻') : null,
+                  t.id === turns[turns.length - 1]?.id ? h('button', { class: 'icon-btn', type: 'button', title: 'Undo this turn (action returns to the input box)', 'aria-label': 'Undo', onclick: () => this.undoLastTurn() }, '↶') : null
+                )
               ) : null,
               h('div', { class: 'card t' },
                 t.thinking ? h('details', { class: 'thinking-box' },
@@ -8731,9 +8895,15 @@
           }
 
           if (this.busy) {
+            // Player's message appears immediately; the narrator card below shows a spinner until the reply lands.
             appendNonNull(main,
+              (this.pendingInput && !String(this.pendingInput).startsWith('[BEGIN]')) ? h('div', { class: 'turn-you pending' },
+                h('div', { class: 'turn-you-lbl' }, `YOU (${S.char.name.toUpperCase()})`),
+                h('div', { class: 'turn-you-txt' }, this.pendingInput)
+              ) : null,
               h('div', { class: 'card t' },
-                h('div', { class: 'hdr-kicker', style: 'margin-bottom:6px' },
+                h('div', { class: 'hdr-kicker wait-row' },
+                  h('span', { class: 'spin' }),
                   `${(this.cfg.aiName || 'NARRATOR').toUpperCase()} IS WEAVING THE SCENE${this.cfg.streaming ? ' (STREAMING)' : ''}...`
                 ),
                 h('div', { id: 'stream-live' }, h('div', { class: 'm' }, 'Awaiting response...'))
@@ -8741,7 +8911,12 @@
             );
           }
 
-          if (this.err) {
+          if (this.busy) setTimeout(() => document.getElementById('stream-live')?.scrollIntoView({ block: 'center' }), 30);
+          // Errors show as a small red popup (tap to dismiss); the big card is opt-in via cfg.errorCard.
+          if (this.err && this.err !== this._errShown) { this._errShown = this.err; notify('⚠ ' + String(this.err).slice(0, 220), 'error'); }
+          if (!this.err) this._errShown = '';
+          appendNonNull(main, h('div', { class: 'story-end-gap' }));
+          if (this.err && this.cfg.errorCard === true) {
             appendNonNull(main,
               h('div', { class: 'card', style: 'border-color:#e63946;color:#ffd6dc' },
                 h('strong', {}, 'Error: '),
@@ -8825,11 +9000,16 @@
             suggestions.length ? h('div', { class: 'suggestions-bar' },
               ...suggestions.map(sg => h('button', {
                 type: 'button',
-                class: 'suggestion-chip',
+                class: 'suggestion-chip' + ((this.draft || '').split('\n').includes(sg) ? ' selected' : ''),
                 title: sg,
-                onclick: () => {
-                  actionTa.value = sg;
-                  this.draft = sg;
+                onclick: (ev) => {
+                  // Multi-select: tap adds this action as a new line, tap again removes it.
+                  const lines = actionTa.value.split('\n').filter(l => l.trim());
+                  const at = lines.indexOf(sg);
+                  if (at >= 0) lines.splice(at, 1); else lines.push(sg);
+                  actionTa.value = lines.join('\n');
+                  this.draft = actionTa.value;
+                  ev.currentTarget.classList.toggle('selected', at < 0);
                   actionTa.focus();
                 }
               }, sg))
@@ -8838,7 +9018,10 @@
               actionTa,
               h('button', {
                 type: 'button',
-                class: 'btn sm',
+                id: 'act-btn',
+                class: 'btn sm send-btn',
+                'aria-label': 'Send action',
+                title: 'Send action',
                 disabled: this.busy,
                 onclick: () => {
                   const val = actionTa.value.trim();
@@ -8847,7 +9030,7 @@
                     this.play(val);
                   }
                 }
-              }, this.busy ? '...' : 'Act ▸')
+              }, this.busy ? h('span', { class: 'spin' }) : '▶')
             ),
             h('div', { class: 'composer-footer-row' },
               h('div', { class: 'composer-left-icons' }, thinkCycleBtn, streamIconBtn),
@@ -8964,6 +9147,7 @@
                     h('div', {}, h('strong', {}, relationshipText(d.name, relationshipText(r.name, 'Unknown character'))), h('div', { class: 'm', style: 'margin-top:3px' }, `${relationshipText(r.role, 'Known character')} · ${relationshipText(d.status, 'Active')}${identity ? ' · ' + identity : ''}`)),
                     h('div', { style: 'display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end' },
                       h('button', { class: 'btn g sm', type: 'button', onclick: () => this.editNpcDossier(id) }, 'Dossier'),
+                      h('button', { class: 'btn g sm', type: 'button', title: 'Fill blank dossier fields with AI (manual edit stays available)', onclick: () => this.autoFillDossier(id).catch(e => notify('⚠ ' + (e?.message || e), 'error')) }, '✨ Auto'),
                       h('button', { class: 'btn sm', type: 'button', onclick: () => this.editNpcBond(id) }, 'Bond'),
                       h('button', { class: 'btn sm', type: 'button', onclick: () => this.recordNpcLifeEvent(id) }, 'Life Event')
                     )
@@ -9601,10 +9785,93 @@ Enter JOIN or LEAVE:`, 'JOIN');
         setTimeout(restoreMainSubtabScroll, 60);
       }
     });
+// app methods: chat-window actions that are new in v1.0a.
+// -----------------------------------------------------------
+    Object.assign(app, {
+      // undoes the last turn WITHOUT replaying it; the action text returns to the input box
+      async undoLastTurn() {
+        if (this.busy) return;
+        const turns = (await all('turns')).sort((a, b) => a.id - b.id);
+        const last = turns[turns.length - 1];
+        if (!last || String(last.input || '').startsWith('[BEGIN]')) { notify('Nothing to undo'); return; }
+        if (!this.undoStack.length) { notify('No undo snapshot available'); return; }
+        const snap = this.undoStack.pop();
+        await del('turns', last.id);
+        this.state = parseSnap(snap.state);
+        if (snap.ents) await this.restoreEntities(snap.ents);
+        if (snap.codex) await this.restoreCodex(snap.codex);
+        await this.saveUndoHistory();
+        this.draft = String(last.input || '');
+        this.err = '';
+        await this.save();
+        this.paint();
+        notify('Turn undone. Your action is back in the input box.');
+      },
+    });
+// app methods: AI auto-fill for NPC dossiers. Only BLANK fields are filled; manual editors (Dossier button) stay as they were.
+// DEBUG: Auto does nothing -> needs a key + model (Settings -> AI); the reply must contain a JSON object.
+// -----------------------------------------------------------
+    Object.assign(app, {
+      // fills blank gender/appearance/personality/ambition/background for one NPC from the recent story
+      async autoFillDossier(id, opts = {}) {
+        const S = this.state;
+        normalizeNpcDossiers(S);
+        const rec = S.npcRecords?.[id];
+        if (!rec) return false;
+        if (!this.getEffectiveModel('narration') || !(this.cfg.key || '').trim()) {
+          if (!opts.silent) notify('Set up an AI model first (🤖)');
+          return false;
+        }
+        const fields = ['gender', 'appearance', 'personality', 'ambition', 'background'];
+        const blanks = fields.filter(f => !String(rec[f] || '').trim());
+        if (!blanks.length) { if (!opts.silent) notify('Dossier is already filled'); return false; }
+        if (!opts.silent) notify('Auto-filling dossier...');
+        const turns = (await all('turns')).sort((a, b) => a.id - b.id).slice(-6);
+        const sys = `You write character dossiers for an RPG. Return ONLY a JSON object with keys: ${blanks.join(', ')}. Each value is 1-2 concise sentences grounded in the story and world; use "" if truly unknown. Never contradict the story.`;
+        const user = JSON.stringify({
+          world: S.worldConfig?.name || '', character: rec.name,
+          known: Object.fromEntries(fields.filter(f => !blanks.includes(f)).map(f => [f, rec[f]])),
+          recentStory: turns.map(t => t.text).join('\n').slice(-4000)
+        });
+        const res = await this.callTextModel('narration', sys, [{ role: 'user', content: user }], 700, null, { disableThinking: true });
+        const m = String(res?.text || '').match(/\{[\s\S]*\}/);
+        if (!m) throw new Error('Auto-fill: the AI did not return JSON.');
+        const data = JSON.parse(m[0].replace(/,\s*([}\]])/g, '$1'));
+        // Re-fetch the LIVE record: normalizeNpcDossiers replaces record objects, so `rec` may be stale after the await.
+        normalizeNpcDossiers(this.state);
+        const live = this.state.npcRecords?.[id];
+        if (!live) return false;
+        let n = 0;
+        for (const f of blanks) {
+          const v = String(data[f] || '').trim().slice(0, 600);
+          if (v && !String(live[f] || '').trim()) { live[f] = v; n++; }   // never overwrite manual edits made meanwhile
+        }
+        if (n) { await this.save(); if (!this.busy) this.paint(); }
+        if (!opts.silent) notify(n ? `Filled ${n} field${n === 1 ? '' : 's'}` : 'Nothing to fill');
+        return n > 0;
+      },
+
+      // after a turn: auto-fills ONE mentioned NPC whose dossier is mostly blank (each NPC is tried once per session)
+      async autoFillMentionedDossiers(text) {
+        const S = this.state;
+        normalizeNpcDossiers(S);
+        this._dossierTried = this._dossierTried || new Set();
+        const low = String(text || '').toLowerCase();
+        for (const [id, rec] of Object.entries(S.npcRecords || {})) {
+          const name = String(rec?.name || '').trim();
+          if (name.length < 3 || this._dossierTried.has(id) || !low.includes(name.toLowerCase())) continue;
+          const blank = ['appearance', 'personality', 'ambition', 'background'].filter(f => !String(rec[f] || '').trim()).length;
+          if (blank < 3) continue;
+          this._dossierTried.add(id);
+          await this.autoFillDossier(id, { silent: true });
+          return;
+        }
+      },
+    });
 
     window.app = app;
     app.init();
   </script>
-<!-- UWE v1.0 (stable): modular source build. Lineage: v3.9b + time parser fix (ignores dialogue/past-tense durations), hardened patch extraction, tightened train rule. Storage keys unchanged, so existing saves carry over. -->
+<!-- UWE v1.0a: chat UI pass (instant player message, spinner, multi-select suggestions, action icons, chat/system styles, clickable names, dossier auto-fill, error popups). v1.0 (stable): modular source build. Lineage: v3.9b + time parser fix (ignores dialogue/past-tense durations), hardened patch extraction, tightened train rule. Storage keys unchanged, so existing saves carry over. -->
 </body>
 </html>
