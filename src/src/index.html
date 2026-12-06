@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Universal World Engine v1.2a</title>
+  <style>
+    /*@include styles.css*/
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="pop" hidden></div>
+  <div id="toast" hidden></div>
+
+  <script>
+    window.addEventListener('error', (e) => {
+      const box = document.createElement('pre');
+      box.textContent = `Runtime Error: ${e.message || e.type}\n${e.filename || ''}:${e.lineno || ''}`;
+      box.style.cssText = 'position:fixed;inset:12px;z-index:9999;background:#2b0d12;color:#ffd6dc;border:1px solid #e63946;border-radius:10px;padding:14px;white-space:pre-wrap;overflow:auto';
+      box.title='Click to dismiss'; box.onclick=()=>box.remove(); document.body.appendChild(box);
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      const box = document.createElement('pre');
+      box.textContent = `Promise Rejection: ${e.reason?.message || String(e.reason)}`;
+      box.style.cssText = 'position:fixed;inset:12px;z-index:9999;background:#2b0d12;color:#ffd6dc;border:1px solid #e63946;border-radius:10px;padding:14px;white-space:pre-wrap;overflow:auto';
+      box.title='Click to dismiss'; box.onclick=()=>box.remove(); document.body.appendChild(box);
+    });
+  </script>
+
+  <script type="module">
+  //@include main.js
+  </script>
+<!-- UWE v1.2a: Advanced and AI wizard tabs rebuilt on the shared components (steps/progress, sticky action bars, sections). v1.2: UI foundation (design tokens + shared components) and the sectioned wizard. v1.1c: interactive Atlas map (pan, zoom, nested places with breadcrumbs, drawn routes, movable pins, AI locParent). v1.1b: safe name linking (full/given names only, aliases), autosave every N turns + save on leave, cheat stage list, 26-archetype cheat library. v1.1a: wizard universal/genre split, cheat field, slot autosave, prompt manager. v1.0b: scroll memory + scroll buttons, failed message kept, in-app dialogs, profiles & save slots, 10-turn undo, idle gain reduction. v1.0a: chat UI pass (instant player message, spinner, multi-select suggestions, action icons, chat/system styles, clickable names, dossier auto-fill, error popups). v1.0 (stable): modular source build. Lineage: v3.9b + time parser fix (ignores dialogue/past-tense durations), hardened patch extraction, tightened train rule. Storage keys unchanged, so existing saves carry over. -->
+</body>
+</html>
